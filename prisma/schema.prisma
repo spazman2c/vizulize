@@ -1,0 +1,189 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  avatar        String?
+  role          UserRole  @default(FREE)
+  credits       Int       @default(10)
+
+  // OAuth
+  oauthProvider String?
+  oauthId       String?
+
+  // Subscription
+  stripeCustomerId       String?   @unique
+  stripeSubscriptionId   String?   @unique
+  subscriptionTier       Tier?     @default(FREE)
+  subscriptionStatus     String?
+  currentPeriodEnd       DateTime?
+
+  // Metadata
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastActiveAt  DateTime  @default(now())
+
+  // Relations
+  projects      Project[]
+  renders       Render[]
+  transactions  Transaction[]
+  feedback      Feedback[]
+}
+
+model Project {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name        String
+  description String?
+  mode        ProjectMode  // EXTERIOR | YARD | INTERIOR
+
+  // Original image
+  originalImageUrl      String
+  originalImageKey      String
+  originalImageWidth    Int
+  originalImageHeight   Int
+
+  // Metadata
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  archivedAt  DateTime?
+
+  // Relations
+  renders     Render[]
+
+  @@index([userId, createdAt])
+}
+
+model Render {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Generation params
+  prompt          String   @db.Text
+  negativePrompt  String?  @db.Text
+  materials       Json?    // Structured materials/colors
+  seed            String?
+  modelVersion    String
+
+  // Masks
+  maskDataUrl     String?  @db.Text
+  maskKey         String?
+  segments        Json?    // Segmentation metadata
+
+  // Output
+  status          RenderStatus  @default(PENDING)
+  outputImageUrl  String?
+  outputImageKey  String?
+  variations      Json?         // Array of variation URLs
+
+  // Metrics
+  generationTimeMs  Int?
+  creditsUsed       Int      @default(3)
+
+  // User actions
+  isFavorite      Boolean  @default(false)
+  userNotes       String?
+  feedbackRating  Int?     // 1-5
+
+  // Metadata
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([projectId, createdAt])
+}
+
+model Transaction {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type            TransactionType  // CREDIT_PURCHASE | SUBSCRIPTION | RENDER_DEDUCT
+  amount          Int              // Credits or cents
+  description     String
+
+  stripePaymentId String?
+  metadata        Json?
+
+  createdAt       DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model Feedback {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  renderId  String?
+
+  type      FeedbackType  // QUALITY | BUG | FEATURE | OTHER
+  rating    Int?          // 1-5
+  message   String        @db.Text
+
+  resolved  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([type, createdAt])
+}
+
+// Enums
+enum UserRole {
+  FREE
+  STARTER
+  PRO
+  BUSINESS
+  ADMIN
+}
+
+enum Tier {
+  FREE
+  STARTER
+  PRO
+  BUSINESS
+}
+
+enum ProjectMode {
+  EXTERIOR
+  YARD
+  INTERIOR
+}
+
+enum RenderStatus {
+  PENDING
+  PROCESSING
+  SEGMENTING
+  GENERATING
+  POSTPROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum TransactionType {
+  CREDIT_PURCHASE
+  SUBSCRIPTION
+  RENDER_DEDUCT
+  REFUND
+}
+
+enum FeedbackType {
+  QUALITY
+  BUG
+  FEATURE
+  OTHER
+}
